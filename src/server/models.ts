@@ -67,12 +67,14 @@ export function levelFor(model: Model<Api>, level: ModelThinkingLevel): ModelThi
     return levelAtMost(model, level) ?? THINKING_LEVELS.find((each) => supported.includes(each))!;
 }
 
-/** Whether a model thinks, and at which levels, and whether it takes images. */
+/** Whether a model thinks, at which levels, and whether it takes images. */
 function capabilities(model: Model<Api>) {
     return {
         reasoning: model.reasoning === true,
         images: model.input.includes("image"),
-        levels: model.reasoning ? getSupportedThinkingLevels(model) : ["off"],
+        // Every level: the app offers them all, and one the model does not declare is given to it when it is chosen
+        // (models.json's modelOverrides), so its own list does not hide xhigh or max.
+        levels: model.reasoning ? [...THINKING_LEVELS] : ["off"],
     };
 }
 

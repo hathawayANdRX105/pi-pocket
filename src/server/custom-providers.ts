@@ -9,6 +9,10 @@
  * Fields it does not manage (headers, compat, a model's other metadata) are kept as they are. Of a model's metadata, the
  * form sets only image input (`input`), thinking (`reasoning` and `thinkingLevelMap`), its context window and maximum
  * output (`contextWindow`, `maxTokens`), and its price (`cost`, whose hand-made `tiers` stay).
+ *
+ * Any model's thinking levels, an endpoint's or Pi's own, can also be set: they are kept in its provider's
+ * `modelOverrides.<model>.thinkingLevelMap`, which Pi reads over the model's own map, so the app's list decides what
+ * a model offers and what each level sends, not the model's metadata.
  */
 import {
     chmodSync,
@@ -21,6 +25,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
 import { getAgentDir, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { PocketApp } from "./app.ts";
@@ -660,6 +665,51 @@ export class CustomProviders {
             await this.#write(config);
             await this.#forgetKey(id);
             await this.#applied(id);
+        });
+    }
+
+    /**
+     * Give a model a thinking level its own metadata does not: it goes into its provider's
+     * `modelOverrides.<model>.thinkingLevelMap` in `models.json`, which Pi reads over the model's map, so Pi sends the
+     * level chosen instead of the nearest one the model lists. A level it already has changes nothing.
+     */
+    ensureThinking(provider: string, modelId: string, level: ThinkingLevel): Promise<void> {
+        return this.#serial(async () => {
+            const model = this.#app.models
+                .getAvailableSnapshot()
+                .find((each) => each.provider === provider && each.id === modelId);
+
+            if (model === undefined) {
+                throw new HttpError(404, `Model ${provider}/${modelId} is not available here.`);
+            }
+
+            // A model that does not reason offers off alone, and nothing asks for another level.
+            if (!model.reasoning || getSupportedThinkingLevels(model).includes(level)) {
+                return;
+            }
+
+            const config = await this.#editable();
+            const providers = config.providers as Record<string, Json>;
+            const entry = (providers[provider] ?? {}) as Json;
+            const overrides = (entry.modelOverrides ?? {}) as Record<string, Json>;
+            const override = { ...((overrides[modelId] ?? {}) as Json) };
+            const kept = override.thinkingLevelMap;
+            const map: Record<string, string | null> =
+                typeof kept === "object" && kept !== null && !Array.isArray(kept)
+                    ? (kept as Record<string, string | null>)
+                    : {};
+            const sent = model.thinkingLevelMap?.[level];
+
+            // Only this level: the ones the model has stay as they are.
+            map[level] = typeof sent === "string" && sent !== "" ? sent : level;
+            override.thinkingLevelMap = map;
+            // Without reasoning, Pi asks the model for nothing whatever its map says.
+            override.reasoning = true;
+            overrides[modelId] = override;
+            entry.modelOverrides = overrides;
+            providers[provider] = entry;
+            await this.#write(config);
+            await this.#applied(provider);
         });
     }
 

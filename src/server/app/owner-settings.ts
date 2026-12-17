@@ -4,7 +4,7 @@
  * models subagents may use. `PocketApp` keeps each as a method that calls the function here.
  */
 import { join } from "node:path";
-import { clampThinkingLevel, type ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { getSupportedThinkingLevels, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { PocketApp } from "../app.ts";
 import { maxAutoCompactThreshold, minAutoCompactThreshold } from "../compaction.ts";
 import {
@@ -590,10 +590,15 @@ export async function setDefaultModel(
         );
     }
 
-    const thinkingLevel = clampThinkingLevel(
-        model,
-        (asked.thinkingLevel ?? "off") as ModelThinkingLevel,
-    );
+    const thinkingLevel = model.reasoning
+        ? ((asked.thinkingLevel ?? "off") as ModelThinkingLevel)
+        : "off";
+
+    // As in a session: a level the model does not declare is given to it, so the default keeps it.
+    if (thinkingLevel !== "off" && !getSupportedThinkingLevels(model).includes(thinkingLevel)) {
+        await app.customProviders.ensureThinking(model.provider, model.id, thinkingLevel);
+    }
+
     const before = app.config.defaultModel;
 
     if (
