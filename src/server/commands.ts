@@ -10,7 +10,7 @@ import { basename } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
-    clampThinkingLevel,
+    getSupportedThinkingLevels,
     type ImageContent,
     type ModelThinkingLevel,
     type TextContent,
@@ -801,7 +801,19 @@ export class Commands {
             remembered ??
             current?.thinkingLevel ??
             "off") as ModelThinkingLevel;
-        const thinkingLevel = model === undefined ? wanted : clampThinkingLevel(model, wanted);
+
+        // Every level is offered, the model's own list or not: one it does not declare is given to it in models.json
+        // (the owner's), so Pi sends the level chosen instead of the nearest one the model lists.
+        if (
+            model !== undefined &&
+            wanted !== "off" &&
+            user.role === "owner" &&
+            !getSupportedThinkingLevels(model).includes(wanted)
+        ) {
+            await app.customProviders.ensureThinking(model.provider, model.id, wanted);
+        }
+
+        const thinkingLevel = wanted;
         const currentCwd = current?.cwd ?? app.cwdOf(id);
 
         if (

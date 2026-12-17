@@ -733,3 +733,45 @@ test("a model's context window, maximum output, and price go into models.json, a
     );
     await app.customProviders.remove("priced");
 });
+
+test("a model gets a thinking level it does not declare, and keeps the ones it has", async () => {
+    const made = await app.customProviders.create({
+        name: "Levels",
+        baseUrl,
+        apiKey: "sk-levels",
+        models: [{ id: "thinker", thinking: DEFAULT_TIERS }],
+    });
+    const model = () => app.models.getModel(made.id, "thinker")!;
+    const levels = () => getSupportedThinkingLevels(model());
+
+    // Pi's own metadata: off to high, and xhigh and max only when the model names them.
+    assert.deepEqual(levels(), ["off", "minimal", "low", "medium", "high"]);
+
+    // A level it has changes nothing: no override is made.
+    await app.customProviders.ensureThinking(made.id, "thinker", "low");
+    assert.equal(readModels().providers[made.id].modelOverrides, undefined);
+
+    await app.customProviders.ensureThinking(made.id, "thinker", "max");
+    assert.deepEqual(levels(), ["off", "minimal", "low", "medium", "high", "max"]);
+    assert.deepEqual(readModels().providers[made.id].modelOverrides.thinker, {
+        thinkingLevelMap: { max: "max" },
+        reasoning: true,
+    });
+
+    // Another level joins the map; the one before stays.
+    await app.customProviders.ensureThinking(made.id, "thinker", "xhigh");
+    assert.deepEqual(levels(), ["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+    assert.deepEqual(readModels().providers[made.id].modelOverrides.thinker.thinkingLevelMap, {
+        max: "max",
+        xhigh: "xhigh",
+    });
+
+    // A model that is not here is refused, and the file stays as it was.
+    const before = readFileSync(modelsFile, "utf8");
+
+    await assert.rejects(
+        app.customProviders.ensureThinking(made.id, "gone", "max"),
+        /not available/,
+    );
+    assert.equal(readFileSync(modelsFile, "utf8"), before);
+});
